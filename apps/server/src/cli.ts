@@ -2,8 +2,11 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { openDb } from "@cohort/db";
+import { createInterface } from "node:readline";
+import { and, eq } from "drizzle-orm";
+import { openDb, sessions, users } from "@cohort/db";
 import { buildApp } from "./app.ts";
+import { hashPassword } from "./auth.ts";
 import { loadConfig, paths, version } from "./config.ts";
 import { ensureLocalRunnerConfig, startLocalRunner } from "./localRunner.ts";
 
@@ -39,6 +42,7 @@ Commands:
   start           Start the Cohort server
   start --dev     Start the API only (run the UI with \`pnpm dev\`)
   start --no-runner  Don't start the local runner
+  reset-password <username>  Set a new password (asks for it) and sign out everywhere
   help            Show this message
 
 Environment:
@@ -95,10 +99,66 @@ async function start(dev: boolean, withRunner: boolean) {
   }
 }
 
+// Asks each question in turn without echoing the answers.
+async function askHidden(questions: string[]): Promise<string[]> {
+  const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: process.stdin.isTTY });
+  const internals = rl as unknown as { _writeToOutput: (s: string) => void };
+  const write = internals._writeToOutput.bind(rl);
+  let prompt = "";
+  internals._writeToOutput = (s) => {
+    if (s.includes(prompt)) write(prompt);
+  };
+  const lines = rl[Symbol.asyncIterator]();
+  const answers: string[] = [];
+  for (const question of questions) {
+    prompt = question;
+    process.stdout.write(question);
+    const { value } = await lines.next();
+    process.stdout.write("\n");
+    answers.push(value ?? "");
+  }
+  rl.close();
+  return answers;
+}
+
+// For when you've forgotten your password: there's no email to reset it with.
+async function resetPassword(username: string | undefined) {
+  if (!username) {
+    console.error("Usage: pnpm cohort reset-password <username>");
+    process.exit(1);
+  }
+  const { db, close } = openDb(paths(loadConfig().home).db);
+  const user = db.select().from(users).where(and(eq(users.username, username), eq(users.kind, "human"))).get();
+  if (!user) {
+    const names = db.select().from(users).where(eq(users.kind, "human")).all().map((u) => u.username);
+    console.error(`No account named "${username}". Accounts: ${names.join(", ") || "none"}`);
+    close();
+    process.exit(1);
+  }
+  const [password = "", again] = await askHidden(["New password: ", "Again: "]);
+  if (password.length < 8) {
+    console.error("Password must be at least 8 characters.");
+    close();
+    process.exit(1);
+  }
+  if (again !== password) {
+    console.error("The passwords don't match.");
+    close();
+    process.exit(1);
+  }
+  db.update(users).set({ passwordHash: await hashPassword(password) }).where(eq(users.id, user.id)).run();
+  db.delete(sessions).where(eq(sessions.userId, user.id)).run();
+  close();
+  console.log(`Password updated for ${username}. Sign in with it now.`);
+}
+
 const [command, ...flags] = process.argv.slice(2);
 switch (command) {
   case "start":
     await start(flags.includes("--dev"), !flags.includes("--no-runner") && process.env.COHORT_RUNNER !== "off");
+    break;
+  case "reset-password":
+    await resetPassword(flags[0]);
     break;
   case undefined:
   case "help":

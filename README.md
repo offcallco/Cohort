@@ -18,7 +18,7 @@ pnpm cohort start
 ```
 
 Open http://localhost:7700 and create your account. The first start builds the web UI, which
-takes a few seconds.
+takes a few seconds. Forgot your password? Run `pnpm cohort reset-password <username>`.
 
 ## The UI
 
