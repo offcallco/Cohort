@@ -72,6 +72,7 @@ export const RESERVED_SLUGS = [
   "agents",
   "activity",
   "search",
+  "world",
 ] as const;
 
 export const slug = z
@@ -414,6 +415,8 @@ export const createWorkshopIssuesBody = z.object({
   issues: z.array(proposedIssue).min(1, "Keep at least one issue").max(50),
   // Also create a parent issue holding the plan, with the others as its sub-issues.
   parentIssue: z.boolean().default(true),
+  // An agent to hand the work to right away (it runs the issues in dependency order).
+  assignee: z.string().optional(),
 });
 
 export type WorkshopStatus = "active" | "done" | "closed";
@@ -679,4 +682,40 @@ export interface ActivityEntry {
   // "opened #4 Add CSV export", "merged !2", "started coding #1".
   text: string;
   href: string | null;
+}
+
+// The world view: repos as buildings, agent runs as villagers, Jeb as the planner.
+
+export type VillagerMood = "working" | "waiting" | "hand_up" | "idle";
+
+export interface Villager {
+  // Stable across polls, so a villager keeps its desk.
+  id: string;
+  agent: string;
+  mood: VillagerMood;
+  // Plain English: what it's doing, or what it needs from you.
+  says: string;
+  task: string | null;
+  // Classic-UI page for this villager's work.
+  href: string | null;
+  jobId: number | null;
+  // Set when its hand is up: what kind of help it needs and the one action.
+  need: NeedsYouItem | null;
+}
+
+export interface WorldBuilding {
+  workspace: string;
+  slug: string;
+  name: string;
+  description: string;
+  health: RepoSummary;
+  villagers: Villager[];
+  // A failed pipeline on the default branch.
+  alarm: string | null;
+}
+
+export interface WorldState {
+  buildings: WorldBuilding[];
+  workshops: WorkshopSummary[];
+  needsYou: number;
 }

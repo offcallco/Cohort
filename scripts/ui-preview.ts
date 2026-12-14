@@ -211,7 +211,12 @@ if (serve) {
 } else {
   rmSync(outDir, { recursive: true, force: true });
   mkdirSync(outDir, { recursive: true });
-  const browser = await chromium.launch({ executablePath: chromePath, headless: true });
+  // SwiftShader gives headless Chrome WebGL for the world view.
+  const browser = await chromium.launch({
+    executablePath: chromePath,
+    headless: true,
+    args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"],
+  });
   for (const scheme of schemes) {
     for (const width of widths) {
       const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: scheme, deviceScaleFactor: 1 });
@@ -220,6 +225,31 @@ if (serve) {
       for (const path of pages) {
         await page.goto(`${origin}${path}`, { waitUntil: "networkidle" });
         await page.waitForTimeout(300);
+        if (path.startsWith("/world")) {
+          // Skip the opening menu, and let villagers walk to their desks.
+          await page.getByText("Look around without capturing the mouse").click({ timeout: 5000 }).catch(() => undefined);
+          await page.waitForTimeout(4000);
+          // "&walk" steps forward; "&click" talks to whoever is in front of you.
+          if (path.includes("walk")) {
+            // Software WebGL runs at a few frames a second, and steps are capped per frame.
+            await page.keyboard.down("KeyW");
+            await page.waitForTimeout(3000);
+            await page.keyboard.up("KeyW");
+            await page.waitForTimeout(500);
+          }
+          if (path.includes("map")) {
+            await page.keyboard.press("KeyM");
+            await page.waitForTimeout(800);
+          }
+          if (path.includes("click")) {
+            // Just below the crosshair: villagers and Jeb stand a little under eye level.
+            // "&click=0.2,0.6" clicks elsewhere, as fractions of the screen.
+            const height = page.viewportSize()?.height ?? 900;
+            const [fx, fy] = (new URLSearchParams(path.split("?")[1]).get("click") || "0.5,0.62").split(",").map(Number);
+            await page.mouse.click(width * (fx ?? 0.5), height * (fy ?? 0.62));
+            await page.waitForTimeout(1500);
+          }
+        }
         const name = `${path === "/" ? "home" : path.slice(1).replace(/\//g, "_")}-${width}-${scheme}.png`;
         await page.screenshot({ path: join(outDir, name), fullPage: true });
       }

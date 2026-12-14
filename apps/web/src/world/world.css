@@ -1,0 +1,498 @@
+/* The world view's game UI. Its own look (pixel font, bevelled gray panels); the classic UI's
+   design system doesn't apply in here. */
+
+.world {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #8ec5ff;
+  font-family: "Pixelify Sans", monospace;
+  color: #ffffff;
+  user-select: none;
+}
+
+.world-canvas,
+.world-canvas canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.crosshair {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  background:
+    linear-gradient(#fff, #fff) center / 2px 100% no-repeat,
+    linear-gradient(#fff, #fff) center / 100% 2px no-repeat;
+  mix-blend-mode: difference;
+}
+
+.world .hud-top {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  pointer-events: none;
+  text-shadow: 2px 2px 0 #3f3f3f;
+}
+
+.hud-title {
+  display: grid;
+  gap: 2px;
+  font-size: 14px;
+}
+
+.hud-title strong {
+  font-size: 20px;
+  font-weight: 400;
+}
+
+.hud-counts {
+  display: flex;
+  gap: 16px;
+  font-size: 16px;
+}
+
+.hud-alert {
+  color: #ffd23f;
+}
+
+.hud-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 96px;
+  transform: translateX(-50%);
+  max-width: min(640px, 90vw);
+  padding: 6px 12px;
+  background: rgba(0, 0, 0, 0.6);
+  font-size: 16px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.world kbd {
+  display: inline-block;
+  min-width: 22px;
+  margin-right: 6px;
+  padding: 0 4px;
+  background: #c6c6c6;
+  color: #3f3f3f;
+  border: 2px solid;
+  border-color: #fff #555 #555 #fff;
+  font: inherit;
+  font-size: 13px;
+}
+
+.hud-log {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  display: grid;
+  gap: 2px;
+  max-width: min(560px, 80vw);
+  font-size: 14px;
+  pointer-events: none;
+}
+
+.hud-log div {
+  padding: 2px 6px;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.hud-error {
+  position: absolute;
+  top: 60px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  background: rgba(120, 20, 20, 0.85);
+}
+
+/* Panels */
+
+.mc-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.mc-overlay.pause {
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.mc-panel {
+  width: min(560px, 100%);
+  max-height: min(760px, calc(100vh - 32px));
+  display: flex;
+  flex-direction: column;
+  background: #c6c6c6;
+  color: #3f3f3f;
+  border: 4px solid;
+  border-color: #ffffff #555555 #555555 #ffffff;
+  box-shadow: 0 0 0 3px #000;
+  font-size: 16px;
+}
+
+.mc-panel.wide {
+  width: min(980px, 100%);
+}
+
+.mc-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  font-size: 18px;
+  font-weight: 700;
+  border-bottom: 2px solid #8b8b8b;
+}
+
+.mc-close {
+  background: none;
+  border: none;
+  color: #3f3f3f;
+  font: inherit;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+  min-height: 32px;
+  min-width: 32px;
+}
+
+.mc-body {
+  padding: 12px;
+  overflow-y: auto;
+  display: grid;
+  gap: 10px;
+}
+
+.mc-body p {
+  margin: 0;
+}
+
+.mc-stack {
+  display: grid;
+  gap: 8px;
+}
+
+.mc-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: end;
+}
+
+.mc-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 4px 14px;
+  background: #8b8b8b;
+  color: #ffffff;
+  text-shadow: 2px 2px 0 #3f3f3f;
+  border: 3px solid;
+  border-color: #c6c6c6 #3f3f3f #3f3f3f #c6c6c6;
+  font: inherit;
+  font-size: 16px;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.mc-button:hover:not(:disabled) {
+  background: #7f88c8;
+  border-color: #c2c8ff #3c4470 #3c4470 #c2c8ff;
+}
+
+.mc-button:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+.mc-button:disabled,
+.mc-button.primary:disabled,
+.mc-button.danger:disabled {
+  background: #6b6b6b;
+  border-color: #8b8b8b #3f3f3f #3f3f3f #8b8b8b;
+  color: #a0a0a0;
+  cursor: not-allowed;
+}
+
+.mc-button.primary {
+  color: #ffffff;
+  background: #4e8f3a;
+  border-color: #8fd36f #234a18 #234a18 #8fd36f;
+}
+
+.mc-button.danger {
+  /* The app's own .danger class colors text red; keep game buttons white. */
+  color: #ffffff;
+  background: #a33a32;
+  border-color: #e38b83 #4f1612 #4f1612 #e38b83;
+}
+
+.mc-button.wide {
+  width: 100%;
+}
+
+.mc-label {
+  display: grid;
+  gap: 4px;
+  font-size: 14px;
+}
+
+.mc-input {
+  min-height: 34px;
+  padding: 4px 8px;
+  background: #000000;
+  color: #ffffff;
+  border: 2px solid #a0a0a0;
+  font: inherit;
+  font-size: 16px;
+}
+
+.mc-input:focus {
+  outline: none;
+  border-color: #ffffff;
+}
+
+.mc-input.grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.mc-small {
+  font-size: 13px;
+  color: #555555;
+}
+
+.mc-error {
+  color: #a3221a;
+}
+
+.mc-good {
+  color: #2d6b1f;
+}
+
+.mc-mood {
+  font-weight: 700;
+}
+
+.mood-hand_up {
+  color: #a36b00;
+}
+
+.mood-working {
+  color: #1f5a9a;
+}
+
+.mc-task {
+  font-weight: 700;
+  color: #222222;
+}
+
+.mc-list {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 2px;
+}
+
+/* A page of a book: the plan, a diff summary. */
+.mc-book {
+  padding: 12px 14px;
+  background: #f3e9cf;
+  color: #3b2f1d;
+  border: 3px solid #8a6a3c;
+  max-height: 320px;
+  overflow-y: auto;
+  font-family: system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.mc-book .markdown h1,
+.mc-book .markdown h2 {
+  font-size: 15px;
+}
+
+.mc-book code {
+  background: rgba(0, 0, 0, 0.07);
+}
+
+.mc-jeb {
+  padding: 10px 12px;
+  background: #fffbe8;
+  border: 2px solid #d9b35b;
+}
+
+.jeb-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 380px);
+  gap: 12px;
+}
+
+.jeb-layout .mc-book {
+  max-height: 520px;
+}
+
+.mc-chat {
+  max-height: 420px;
+  min-height: 200px;
+  overflow-y: auto;
+  padding: 8px;
+  background: rgba(0, 0, 0, 0.82);
+  color: #ffffff;
+  font-size: 15px;
+  display: grid;
+  align-content: start;
+  gap: 8px;
+}
+
+.mc-line .markdown {
+  display: inline;
+  font-family: system-ui, sans-serif;
+  font-size: 14px;
+}
+
+.mc-line .markdown p {
+  display: inline;
+}
+
+.line-user strong {
+  color: #9fe0ff;
+}
+
+.line-agent strong {
+  color: #ffd23f;
+}
+
+.line-system {
+  color: #bbbbbb;
+  font-style: italic;
+}
+
+.mc-issue {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mc-map {
+  max-height: 420px;
+  border: 3px solid #555;
+  font-family: "Pixelify Sans", monospace;
+}
+
+.mc-map text {
+  fill: #ffffff;
+  font-size: 12px;
+  paint-order: stroke;
+  stroke: #000000;
+  stroke-width: 3px;
+  pointer-events: none;
+}
+
+.mc-map .mc-map-alert {
+  fill: #ffd23f;
+  font-size: 18px;
+}
+
+.mc-map-building {
+  cursor: pointer;
+}
+
+.mc-map-building:hover rect {
+  stroke: #ffffff;
+}
+
+.mc-menu {
+  width: min(420px, 100%);
+  display: grid;
+  gap: 10px;
+  text-align: center;
+  text-shadow: 2px 2px 0 #3f3f3f;
+}
+
+.mc-menu h1 {
+  margin: 0 0 8px;
+  font-size: 32px;
+}
+
+.mc-menu .mc-small,
+.mc-menu .mc-label {
+  color: #e8e8e8;
+}
+
+/* Touch controls */
+
+.touch-pad {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  display: grid;
+  grid-template-columns: repeat(3, 48px);
+  grid-template-rows: repeat(2, 48px) auto;
+  gap: 4px;
+}
+
+.touch-pad .mc-button {
+  padding: 0;
+  min-height: 48px;
+}
+
+.pad-forward {
+  grid-column: 2;
+}
+
+.pad-left {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.pad-back {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.pad-right {
+  grid-column: 3;
+  grid-row: 2;
+}
+
+.pad-map {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 760px) {
+  .jeb-layout {
+    grid-template-columns: 1fr;
+  }
+  .hud-title span {
+    display: none;
+  }
+  .hud-log {
+    bottom: 140px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .world * {
+    transition: none !important;
+  }
+}

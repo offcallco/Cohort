@@ -4,6 +4,8 @@ import { createWorkshopBody, createWorkshopIssuesBody, workshopMessageBody } fro
 import { parseBody, requireUser } from "../http.ts";
 import { findProject } from "../projects.ts";
 import { WorkshopError, type Workshops } from "../workshops/service.ts";
+import { findIssue, updateIssue } from "../issues/service.ts";
+import type { Jobs } from "../jobs/service.ts";
 
 interface ProjectParams {
   workspace: string;
@@ -13,7 +15,7 @@ interface WorkshopParams extends ProjectParams {
   id: string;
 }
 
-export async function workshopRoutes(app: FastifyInstance, { db, workshops }: { db: Db; workshops: Workshops }) {
+export async function workshopRoutes(app: FastifyInstance, { db, workshops, jobs }: { db: Db; workshops: Workshops; jobs: Jobs }) {
   app.addHook("preHandler", requireUser);
 
   function project(params: ProjectParams, reply: FastifyReply) {
@@ -93,6 +95,15 @@ export async function workshopRoutes(app: FastifyInstance, { db, workshops }: { 
     if (!body) return;
     const created = await guarded(reply, () => workshops.createIssues(row, request.user!, body.issues, body.parentIssue));
     if (!created) return;
+    if (body.assignee) {
+      // Assigning the plan issue hands all its parts to the agent; without one, assign each.
+      const numbers = created.parent !== null ? [created.parent] : created.numbers;
+      for (const n of numbers) {
+        const issue = findIssue(db, row.projectId, n)!;
+        const updated = updateIssue(db, issue, { assignee: body.assignee });
+        await jobs.assigneeChanged(updated, issue.assigneeId);
+      }
+    }
     return reply.code(201).send({ workshop: workshops.detail(workshops.get(row.id)!), created });
   });
 
