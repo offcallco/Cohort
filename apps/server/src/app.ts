@@ -28,6 +28,7 @@ import { MissionService } from "./mission.ts";
 import { StoryService } from "./issues/story.ts";
 import { reposListRoutes } from "./routes/reposList.ts";
 import { activityRoutes } from "./routes/activity.ts";
+import { worldRoutes } from "./routes/world.ts";
 import { join } from "node:path";
 
 declare module "fastify" {
@@ -108,7 +109,8 @@ export async function buildApp({ db, reposRoot, logsDir, hub: hubOptions, webDis
   await app.register(mergeRequestRoutes, { db, reposRoot, jobs, pipelines });
   await app.register(pipelineRoutes, { db, pipelines });
   await app.register(missionRoutes, { mission });
-  await app.register(workshopRoutes, { db, workshops });
+  await app.register(worldRoutes, { db, reposRoot, mission, workshops });
+  await app.register(workshopRoutes, { db, workshops, jobs });
   await app.register(gitHttpRoutes, { db, reposRoot, pipelines });
 
   const serveWeb = webDist !== undefined && existsSync(webDist);

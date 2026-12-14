@@ -174,6 +174,23 @@ describe("plan workshops", () => {
     await until(async () => !existsSync(join(runnerDir, "workshops", `w-${id}`)), "checkout cleanup");
   });
 
+  it("can hand the created issues straight to an agent", async () => {
+    const w = (await call("POST", base, { idea: "Hand it off", bot: "script-bot" })).body.workshop;
+    await settled(w.id);
+    const issues = [
+      { key: "a", title: "Part A" },
+      { key: "b", title: "Part B", dependsOn: ["a"] },
+    ];
+    const res = await call("POST", `${base}/${w.id}/issues`, { issues, parentIssue: true, assignee: "script-bot" });
+    expect(res.status).toBe(201);
+    const [a, b] = res.body.created.numbers;
+    const partA = (await call("GET", `/api/projects/acme/app/issues/${a}`)).body.issue;
+    expect(partA.assignee?.username).toBe("script-bot");
+    // Part B waits for Part A, so only A's agent work is queued or running.
+    const jobsB = (await call("GET", `/api/projects/acme/app/issues/${b}/jobs`)).body.jobs;
+    expect(jobsB[0]).toMatchObject({ status: "queued", waitingReason: `Waiting on #${a}` });
+  });
+
   it("rejects broken issue lists", async () => {
     const w = (await call("POST", base, { idea: "Another idea", bot: "script-bot" })).body.workshop;
     await settled(w.id);

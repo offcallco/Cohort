@@ -33,10 +33,31 @@ Cohort is built around overseeing agents rather than browsing repos (see `docs/U
 - Each issue shows its loop (Spec → Plan → Code → Test → Review → Merge), the evidence, and the
   actions you can take right now.
 
-Press **⌘K** (Ctrl+K) to jump anywhere; `g` then `m`/`r`/`w`/`a` goes to Mission Control, Reviews,
-Work or Agents; `j`/`k` move through lists; `/` searches a repo; `n`/`p` move between files in a
+Press **⌘K** (Ctrl+K) to jump anywhere; `g` then `m`/`r`/`w`/`a`/`v` goes to Mission Control, Reviews,
+Work, Agents or the village; `j`/`k` move through lists; `/` searches a repo; `n`/`p` move between files in a
 diff. To preview the UI against demo data, run `pnpm ui:preview` (screenshots) or
-`pnpm ui:preview --serve` (a live demo server).
+`pnpm ui:preview --serve` (a live demo server). For the village, `/world?at=acme/api&walk&click`
+starts in a house, steps in and talks to whoever is in front of you.
+
+## The village
+
+**World** (`/world`, or `g` then `v`) is the same platform as a blocky 3D village you walk
+around in:
+
+- Each repo is a house. Inside, each agent run is a villager: typing at a desk while it works,
+  standing with a hand up and a `!` when it needs you (a plan to approve, a change to review, a
+  pipeline to start, a failed run), and wandering when there's nothing to do. A red light on
+  the roof means the default branch's pipeline failed.
+- Talk to a villager to handle what it needs right there: approve or reject a plan, merge,
+  retry with an instruction, pause or stop a run.
+- **Jeb**, the sheep in the Planning Hall at the center of the village, is a plan workshop.
+  Pick the repo, describe your idea and talk it through. When you agree, Jeb writes the issues,
+  and you hand them to an agent, which plans them, splits them if needed and starts work.
+
+Controls: WASD to walk, mouse to look, click or E to talk, M for the map, Esc for the menu
+(which also has a drag-to-look mode and a way back to the classic view). On touch screens,
+drag to look and tap to talk. Everything you can do in the village works the same in the
+classic UI. The art is original: procedural textures and the OFL Pixelify Sans font.
 
 ## Using git
 

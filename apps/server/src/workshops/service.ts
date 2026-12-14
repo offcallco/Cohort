@@ -290,6 +290,17 @@ export class Workshops implements WorkshopHooks {
     };
   }
 
+  // Workshops still going, in every project.
+  listActive() {
+    return this.db
+      .select()
+      .from(workshops)
+      .where(eq(workshops.status, "active"))
+      .orderBy(desc(workshops.updatedAt))
+      .all()
+      .map((w) => this.summary(w));
+  }
+
   list(projectId: number) {
     return this.db
       .select()

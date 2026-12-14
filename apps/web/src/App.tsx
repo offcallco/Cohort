@@ -1,5 +1,8 @@
+import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router";
 import { useSession } from "./session.tsx";
+
+const WorldView = lazy(() => import("./world/WorldView.tsx"));
 import { AppShell } from "./shell/AppShell.tsx";
 import { ActivityPage } from "./pages/ActivityPage.tsx";
 import { SettingsPage } from "./pages/SettingsPage.tsx";
@@ -66,6 +69,15 @@ export function App() {
   }
   return (
     <Routes>
+      {/* The world view is full screen, outside the app shell, and loads three.js on demand. */}
+      <Route
+        path="world"
+        element={
+          <Suspense fallback={<div className="centered muted">Loading the village…</div>}>
+            <WorldView />
+          </Suspense>
+        }
+      />
       <Route element={<AppShell />}>
         <Route index element={<MissionControlPage />} />
         <Route path="repos" element={<ReposPage />} />
