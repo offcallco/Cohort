@@ -50,10 +50,21 @@ Environment:
   COHORT_HOST           Address to listen on (default 127.0.0.1)
   COHORT_PORT           Port (default 7700)
   COHORT_ALLOWED_HOSTS  Extra comma-separated hostnames to accept
+  COHORT_AUTH           "none" (default on localhost) or "password" (required off localhost)
 `;
 
+// Config mistakes get a plain message, not a stack trace.
+function readConfig() {
+  try {
+    return loadConfig();
+  } catch (err) {
+    console.error((err as Error).message);
+    process.exit(1);
+  }
+}
+
 async function start(dev: boolean, withRunner: boolean) {
-  const config = loadConfig();
+  const config = readConfig();
   const p = paths(config.home);
   for (const dir of [config.home, p.repos, p.runner]) mkdirSync(dir, { recursive: true });
 
@@ -70,6 +81,7 @@ async function start(dev: boolean, withRunner: boolean) {
     logsDir: p.logs,
     webDist: dev ? undefined : webDist,
     allowedHosts: config.allowedHosts,
+    auth: config.auth,
   });
 
   let runner: ReturnType<typeof startLocalRunner> | null = null;
@@ -89,7 +101,12 @@ async function start(dev: boolean, withRunner: boolean) {
   const shownHost = config.host === "127.0.0.1" ? "localhost" : config.host;
   console.log(`\nCohort ${version} is running`);
   console.log(`  ${dev ? "API" : "Open"}: http://${shownHost}:${config.port}`);
-  console.log(`  Data: ${config.home}\n`);
+  console.log(`  Data: ${config.home}`);
+  console.log(
+    config.auth === "none"
+      ? "  Sign-in: off. Only this computer can reach Cohort.\n"
+      : "  Sign-in: on (Cohort is reachable from the network).\n",
+  );
 
   if (withRunner) {
     const host = config.host === "0.0.0.0" || config.host === "::" ? "127.0.0.1" : config.host;
@@ -127,7 +144,7 @@ async function resetPassword(username: string | undefined) {
     console.error("Usage: pnpm cohort reset-password <username>");
     process.exit(1);
   }
-  const { db, close } = openDb(paths(loadConfig().home).db);
+  const { db, close } = openDb(paths(readConfig().home).db);
   const user = db.select().from(users).where(and(eq(users.username, username), eq(users.kind, "human"))).get();
   if (!user) {
     const names = db.select().from(users).where(eq(users.kind, "human")).all().map((u) => u.username);

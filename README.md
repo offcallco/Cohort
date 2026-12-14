@@ -17,8 +17,12 @@ pnpm install
 pnpm cohort start
 ```
 
-Open http://localhost:7700 and create your account. The first start builds the web UI, which
-takes a few seconds. Forgot your password? Run `pnpm cohort reset-password <username>`.
+Open http://localhost:7700. The first start builds the web UI, which takes a few seconds.
+
+There's no sign-in: Cohort listens on this computer only, so whoever is at it is you. To reach
+it from other devices, set `COHORT_HOST` (e.g. `0.0.0.0`) and Cohort asks you to create an
+account and sign in, since anyone on the network could reach it then. Forgot that password? Run
+`pnpm cohort reset-password <username>`.
 
 ## The UI
 
@@ -62,9 +66,9 @@ classic UI. The art is original: procedural textures and the OFL Pixelify Sans f
 ## Using git
 
 Create a workspace and a project in the UI, then clone or push with the URL shown on the project
-page, like `http://localhost:7700/my-workspace/my-project.git`. When git asks for credentials,
-use any username and an access token (Settings → Access tokens) as the password. Your OS
-credential helper remembers it after the first time.
+page, like `http://localhost:7700/my-workspace/my-project.git`. On this computer, git needs no
+credentials. With sign-in on, use any username and an access token (Settings → Access tokens)
+as the password; your OS credential helper remembers it after the first time.
 
 ## Plan workshops
 
@@ -182,6 +186,7 @@ Set these environment variables before `pnpm cohort start`:
 |---|---|---|
 | `COHORT_HOME` | `~/.cohort` | Data folder |
 | `COHORT_HOST` | `127.0.0.1` | Address to listen on. Keep the default unless you trust your network |
+| `COHORT_AUTH` | `none` on localhost, `password` otherwise | `password` turns sign-in on for a localhost install too. `none` is refused off localhost |
 | `COHORT_PORT` | `7700` | Port |
 | `COHORT_ALLOWED_HOSTS` | | Extra comma-separated hostnames to accept, e.g. a LAN name |
 

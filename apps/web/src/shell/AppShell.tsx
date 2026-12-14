@@ -73,13 +73,16 @@ export function AppShell() {
               {username.slice(0, 1)}
             </summary>
             <div className="menu">
-              <div className="menu-header">Signed in as {username}</div>
+              <div className="menu-header">{status?.auth === "none" ? username : `Signed in as ${username}`}</div>
               <Link to="/settings">
                 <Settings size={14} aria-hidden /> Settings
               </Link>
-              <button onClick={logout}>
-                <LogOut size={14} aria-hidden /> Sign out
-              </button>
+              {/* With sign-in off there's nothing to sign out of. */}
+              {status?.auth !== "none" && (
+                <button onClick={logout}>
+                  <LogOut size={14} aria-hidden /> Sign out
+                </button>
+              )}
             </div>
           </details>
         </header>

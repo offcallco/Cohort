@@ -25,9 +25,10 @@ function startSession(db: Db, reply: FastifyReply, userId: number) {
   });
 }
 
-export async function authRoutes(app: FastifyInstance, { db }: { db: Db }) {
+export async function authRoutes(app: FastifyInstance, { db, auth }: { db: Db; auth: Status["auth"] }) {
   app.get("/api/status", async (request): Promise<Status> => ({
-    setupRequired: userCount(db) === 0,
+    setupRequired: auth === "password" && userCount(db) === 0,
+    auth,
     user: request.user,
     version,
   }));

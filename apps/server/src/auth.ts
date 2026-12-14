@@ -1,6 +1,7 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { userInfo } from "node:os";
 import { promisify } from "node:util";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { accessTokens, sessions, users, type Db } from "@cohort/db";
 import type { User } from "@cohort/shared";
 
@@ -28,6 +29,25 @@ export async function verifyPassword(password: string, stored: string): Promise<
   const expected = Buffer.from(hash, "base64");
   const actual = await scryptAsync(password, Buffer.from(salt, "base64"), expected.length);
   return timingSafeEqual(actual, expected);
+}
+
+// The person using Cohort when sign-in is off: the first account, or a new one named after
+// the OS user. It has no password, so it can't sign in if sign-in is turned on later; use
+// `cohort reset-password` to give it one.
+export function ensureLocalUser(db: Db): User {
+  const existing = db.select().from(users).where(eq(users.kind, "human")).orderBy(asc(users.id)).get();
+  if (existing) return { id: existing.id, username: existing.username, kind: existing.kind };
+  let base = "me";
+  try {
+    base = userInfo().username.replace(/[^a-zA-Z0-9_.-]/g, "").slice(0, 64) || "me";
+  } catch {
+    // No OS user (some containers): keep "me".
+  }
+  const taken = (name: string) => db.select({ id: users.id }).from(users).where(eq(users.username, name)).get();
+  let username = base;
+  for (let n = 2; taken(username); n++) username = `${base}${n}`;
+  const row = db.insert(users).values({ username, passwordHash: "!" }).returning().get();
+  return { id: row.id, username: row.username, kind: row.kind };
 }
 
 export const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");

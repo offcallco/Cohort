@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Db } from "@cohort/db";
+import type { User } from "@cohort/shared";
 import { userForAccessToken } from "../auth.ts";
 import { findProject } from "../projects.ts";
 import { userForJobToken } from "../runners/hub.ts";
@@ -37,7 +38,7 @@ function challenge(reply: FastifyReply, message: string) {
 
 export async function gitHttpRoutes(
   app: FastifyInstance,
-  { db, reposRoot, pipelines }: { db: Db; reposRoot: string; pipelines: Pipelines },
+  { db, reposRoot, pipelines, localUser }: { db: Db; reposRoot: string; pipelines: Pipelines; localUser: User | null },
 ) {
   // Leave git request bodies unread; they are streamed straight into git http-backend.
   app.addContentTypeParser(
@@ -53,9 +54,10 @@ export async function gitHttpRoutes(
     // Access tokens work for every repo; job tokens only for their job's repo while it runs.
     const token = tokenFromRequest(request);
     const ciUser = token && found ? pipelines.userForToken(token, found.id) : null;
+    // With sign-in off, git without a token is the local person.
     const user = token
       ? (userForAccessToken(db, token) ?? (found ? userForJobToken(db, token, found.id) : null) ?? ciUser)
-      : null;
+      : localUser;
     if (!user) return challenge(reply, token ? "Invalid access token." : "Authentication required.");
     if (!found) return reply.code(404).type("text/plain").send("Repository not found.\n");
 

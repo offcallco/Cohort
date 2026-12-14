@@ -31,6 +31,8 @@ export interface User {
 export interface Status {
   // True until the first account has been created on this install.
   setupRequired: boolean;
+  // "none": a single person on this computer, no sign-in. "password": accounts and sign-in.
+  auth: "none" | "password";
   user: User | null;
   version: string;
 }
