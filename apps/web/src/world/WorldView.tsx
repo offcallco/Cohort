@@ -5,7 +5,7 @@ import "@fontsource/pixelify-sans/700.css";
 import type { WorldState } from "@cohort/shared";
 import { api } from "../api.ts";
 import { WorldEngine, type Target } from "./engine.ts";
-import { JebPanel, MapPanel, PauseMenu, SignPanel, VillagerPanel } from "./panels.tsx";
+import { JebPanel, MapPanel, NewRepoPanel, PauseMenu, SignPanel, VillagerPanel } from "./panels.tsx";
 import "./world.css";
 
 type Open =
@@ -13,6 +13,7 @@ type Open =
   | { kind: "sign"; target: Extract<Target, { kind: "sign" }> }
   | { kind: "jeb"; repo: string | null }
   | { kind: "map" }
+  | { kind: "newRepo" }
   | null;
 
 const SENSITIVITY_KEY = "cohort.world.sensitivity";
@@ -62,7 +63,8 @@ export default function WorldView() {
         onInteract: (target) => {
           if (target.kind === "jeb") setOpen({ kind: "jeb", repo: null });
           else if (target.kind === "sign") setOpen({ kind: "sign", target });
-          else setOpen({ kind: "villager", target });
+          else if (target.kind === "lot") setOpen({ kind: "newRepo" });
+          else if (target.kind === "villager") setOpen({ kind: "villager", target });
         },
         onLockChange: (isLocked) => {
           setLocked(isLocked);
@@ -143,7 +145,11 @@ export default function WorldView() {
         ? "Jeb: let's plan your next build"
         : hover?.kind === "sign"
           ? `${hover.building.workspace}/${hover.building.slug}`
-          : null;
+          : hover?.kind === "lot"
+            ? "Build a new repo here"
+            : hover?.kind === "mob"
+              ? `Pet the ${hover.mob}`
+              : null;
 
   return (
     <div className="world">
@@ -240,9 +246,14 @@ export default function WorldView() {
             void refresh();
             goTo(repo);
           }}
+          onNewRepo={() => setOpen({ kind: "newRepo" })}
         />
       )}
-      {open?.kind === "map" && world && engine.current && <MapPanel view={engine.current.mapView()} world={world} onGo={goTo} onClose={close} />}
+      {open?.kind === "map" && world && engine.current && (
+        <MapPanel view={engine.current.mapView()} world={world} onGo={goTo} onNewRepo={() => setOpen({ kind: "newRepo" })} onClose={close} />
+      )}
+      {/* The village rebuilds with the new house as soon as it exists. */}
+      {open?.kind === "newRepo" && <NewRepoPanel onClose={close} onCreated={refresh} onGoTo={goTo} />}
     </div>
   );
 }

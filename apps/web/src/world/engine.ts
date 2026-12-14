@@ -1,15 +1,20 @@
 import * as THREE from "three";
 import type { Villager, WorldBuilding, WorldState } from "@cohort/shared";
-import { buildVillage } from "./build.ts";
+import { buildWorld } from "./build.ts";
 import { JebModel, VillagerModel, type Interactable } from "./characters.ts";
 import { Label } from "./labels.ts";
-import { assignSlots, planVillage, type BuildingPlan, type Point, type VillagePlan } from "./layout.ts";
+import { assignSlots, LOT, planVillage, type BuildingPlan, type Point, type Rect, type VillagePlan } from "./layout.ts";
+import { Mob, type MobInteract, type MobKind } from "./mobs.ts";
 import { Player, type Keys } from "./player.ts";
+import { hash, planTerrain, surface, type Terrain } from "./terrain.ts";
+import type { Voxels } from "./voxels.ts";
 
 export type Target =
   | { kind: "villager"; building: WorldBuilding; villager: Villager }
   | { kind: "jeb" }
-  | { kind: "sign"; building: WorldBuilding };
+  | { kind: "sign"; building: WorldBuilding }
+  | { kind: "lot" }
+  | { kind: "mob"; mob: MobKind; id: number };
 
 export interface EngineEvents {
   onHover(target: Target | null): void;
@@ -21,6 +26,7 @@ export interface EngineEvents {
 
 const REACH = 6;
 const SKY = new THREE.Color("#8ec5ff");
+const UNDERWATER = new THREE.Color("#2a5a9c");
 
 const center = (p: Point) => new THREE.Vector3(p.x + 0.5, 0, p.z + 0.5);
 const faceToward = (from: Point, to: Point) => Math.atan2(to.x - from.x, to.z - from.z);
@@ -33,7 +39,9 @@ export class WorldEngine {
   private readonly player: Player;
   private readonly keys: Keys = { forward: false, back: false, left: false, right: false, jump: false, sprint: false };
   private readonly raycaster = new THREE.Raycaster();
-  private village: { key: string; plan: VillagePlan; mesh: THREE.Group; solid: (x: number, y: number, z: number) => boolean } | null = null;
+  private village: { key: string; plan: VillagePlan; terrain: Terrain; voxels: Voxels; mesh: THREE.Group; map: string } | null = null;
+  private mobs: Mob[] = [];
+  private readonly clouds = new THREE.Group();
   private readonly villagers = new Map<string, { model: VillagerModel; data: Villager; building: string }>();
   private readonly deskSlots = new Map<string, Map<string, number>>();
   private readonly helpSlots = new Map<string, Map<string, number>>();
@@ -60,13 +68,17 @@ export class WorldEngine {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     container.appendChild(this.renderer.domElement);
-    this.scene.background = SKY;
-    this.scene.fog = new THREE.Fog(SKY, 45, 130);
+    this.scene.background = SKY.clone();
+    this.scene.fog = new THREE.Fog(SKY.clone(), 60, 190);
     this.scene.add(new THREE.HemisphereLight("#ffffff", "#6b8a4a", 1.6));
     const sun = new THREE.DirectionalLight("#fff4dc", 1.4);
     sun.position.set(30, 60, 20);
-    this.scene.add(sun, this.signs);
-    this.player = new Player((x, y, z) => this.village?.solid(x, y, z) ?? y < 0);
+    this.scene.add(sun, this.signs, this.clouds);
+    // The mountains' far side is out of bounds even if you somehow got up there.
+    this.player = new Player(
+      (x, y, z) => (this.village ? this.village.voxels.solid(x, y, z) || !this.village.terrain.walkable(Math.floor(x), Math.floor(z)) : y < 0),
+      (x, y, z) => this.village?.voxels.water(x, y, z) ?? false,
+    );
     this.resize();
     this.bindInput();
     requestAnimationFrame(this.loop);
@@ -100,10 +112,13 @@ export class WorldEngine {
       });
     }
     const plan = planVillage(repoKeys);
-    const voxels = buildVillage(plan, alarms);
+    const terrain = planTerrain(plan.bounds);
+    const voxels = buildWorld(plan, terrain, alarms);
     const mesh = voxels.build();
     this.scene.add(mesh);
-    this.village = { key, plan, mesh, solid: (x, y, z) => voxels.solid(x, y, z) };
+    this.village = { key, plan, terrain, voxels, mesh, map: drawMap(terrain, mapBounds(plan)) };
+    this.spawnMobs();
+    this.makeClouds(terrain.area);
 
     // Signs by each door.
     this.signs.clear();
@@ -116,6 +131,57 @@ export class WorldEngine {
     } else this.jeb.group.position.copy(center(hall.center));
   }
 
+  // Animals where they'd live: sheep and pigs in the fields, chickens anywhere, none in the desert.
+  private spawnMobs() {
+    for (const mob of this.mobs) {
+      this.scene.remove(mob.group);
+      mob.dispose();
+    }
+    this.mobs = [];
+    const { terrain } = this.village!;
+    const { area } = terrain;
+    const count = Math.min(28, Math.round((area.w * area.d) / 900));
+    for (let i = 0, tries = 0; this.mobs.length < count && tries < count * 40; tries++, i++) {
+      const x = area.x + Math.floor(hash(i, 1, 91) * area.w);
+      const z = area.z + Math.floor(hash(i, 2, 91) * area.d);
+      const biome = terrain.biome(x, z);
+      if (biome === "desert" || biome === "mountains" || this.mobGround(x + 0.5, z + 0.5) === null) continue;
+      const r = hash(i, 3, 91);
+      const kind: MobKind = biome === "forest" ? (r < 0.5 ? "pig" : "chicken") : biome === "village" ? "chicken" : r < 0.55 ? "sheep" : r < 0.8 ? "pig" : "chicken";
+      const mob = new Mob(this.mobs.length, kind, new THREE.Vector3(x + 0.5, terrain.height(x, z), z + 0.5));
+      this.mobs.push(mob);
+      this.scene.add(mob.group);
+    }
+  }
+
+  // Where an animal can stand: dry land inside the mountains, clear of walls, trees and houses.
+  private readonly mobGround = (x: number, z: number): number | null => {
+    if (!this.village) return null;
+    const { terrain, voxels, plan } = this.village;
+    const bx = Math.floor(x);
+    const bz = Math.floor(z);
+    if (!terrain.walkable(bx, bz) || terrain.water(bx, bz)) return null;
+    const near = (r: Rect) => bx >= r.x - 1 && bx <= r.x + r.w && bz >= r.z - 1 && bz <= r.z + r.d;
+    if (plan.buildings.some((b) => near(b.rect))) return null;
+    const h = terrain.height(bx, bz);
+    if (voxels.solid(x, h + 0.5, z) || voxels.solid(x, h + 1.5, z)) return null;
+    return h;
+  };
+
+  // Flat, blocky clouds drifting east.
+  private makeClouds(area: Rect) {
+    this.clouds.clear();
+    const material = new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.85 });
+    for (let i = 0; i < 26; i++) {
+      const w = 8 + Math.floor(hash(i, 1, 17) * 14);
+      const d = 6 + Math.floor(hash(i, 2, 17) * 10);
+      const cloud = new THREE.Mesh(new THREE.BoxGeometry(w, 1.5, d), material);
+      cloud.position.set(area.x + hash(i, 3, 17) * area.w * 1.4 - area.w * 0.2, 42 + hash(i, 4, 17) * 6, area.z + hash(i, 5, 17) * area.d);
+      this.clouds.add(cloud);
+    }
+    this.clouds.userData.area = area;
+  }
+
   private makeSign(b: BuildingPlan) {
     const group = new THREE.Group();
     const wood = new THREE.MeshLambertMaterial({ color: "#a07a48" });
@@ -125,7 +191,10 @@ export class WorldEngine {
     board.position.y = 1.35;
     const label = new Label(0.2);
     const [workspace, slug] = b.key.split("/");
-    label.set(b.kind === "jeb" ? ["Jeb's", "Planning Hall"] : [slug ?? b.key, workspace ?? ""], { background: "rgba(80,55,25,0.95)", accent: "#fff3d6" });
+    label.set(b.kind === "jeb" ? ["Jeb's", "Planning Hall"] : b.kind === "lot" ? ["Empty plot", "Build a new repo"] : [slug ?? b.key, workspace ?? ""], {
+      background: "rgba(80,55,25,0.95)",
+      accent: "#fff3d6",
+    });
     label.sprite.position.set(0, 1.35, 0.1);
     group.add(post, board, label.sprite);
     group.position.copy(center(b.sign));
@@ -137,7 +206,7 @@ export class WorldEngine {
   private syncBanners() {
     if (!this.village) return;
     for (const b of this.village.plan.buildings) {
-      if (b.kind === "jeb") continue;
+      if (b.kind !== "repo") continue;
       const data = this.buildings.get(b.key);
       if (!data) continue;
       let label = this.banners.get(b.key);
@@ -228,7 +297,14 @@ export class WorldEngine {
   }
 
   // In the doorway, facing the room.
+  // `key` is a building, or "x,z" for a spot on the land (facing north).
   teleportTo(key: string) {
+    const spot = key.match(/^(-?\d+),(-?\d+)$/);
+    if (spot && this.village) {
+      const [x, z] = [Number(spot[1]), Number(spot[2])];
+      if (this.village.terrain.walkable(x, z)) this.player.teleport(x, z, 0, this.village.terrain.height(x, z));
+      return;
+    }
     const b = this.village?.plan.buildings.find((x) => x.key === key);
     if (!b) return;
     const inward = { x: b.door.x - b.doorstep.x, z: b.door.z - b.doorstep.z };
@@ -241,7 +317,8 @@ export class WorldEngine {
   mapView() {
     return {
       buildings: this.village?.plan.buildings ?? [],
-      bounds: this.village?.plan.bounds ?? { x: -20, z: -20, w: 40, d: 40 },
+      bounds: this.village ? mapBounds(this.village.plan) : { x: -20, z: -20, w: 40, d: 40 },
+      image: this.village?.map ?? null,
       player: { x: this.player.position.x, z: this.player.position.z, yaw: this.player.yaw },
     };
   }
@@ -284,7 +361,7 @@ export class WorldEngine {
       this.keys[k] = down;
       e.preventDefault();
     }
-    if (down && e.code === "KeyE" && this.hovered) this.events.onInteract(this.hovered);
+    if (down && e.code === "KeyE" && this.hovered) this.interact(this.hovered);
   };
 
   private readonly onMouseMove = (e: MouseEvent) => {
@@ -310,7 +387,7 @@ export class WorldEngine {
         return;
       }
       // Right click (or left) talks to what you're looking at.
-      if (this.hovered) this.events.onInteract(this.hovered);
+      if (this.hovered) this.interact(this.hovered);
     });
     canvas.addEventListener("contextmenu", (e) => e.preventDefault());
     // Touch: drag to look, tap to talk.
@@ -332,10 +409,16 @@ export class WorldEngine {
       if (!this.dragging.moved && !this.frozen) {
         const rect = canvas.getBoundingClientRect();
         const target = this.pick(new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1));
-        if (target) this.events.onInteract(target);
+        if (target) this.interact(target);
       }
       this.dragging = null;
     });
+  }
+
+  // Animals just react; everything else opens a panel.
+  private interact(target: Target) {
+    if (target.kind === "mob") this.mobs[target.id]?.poke((performance.now() - this.start) / 1000);
+    else this.events.onInteract(target);
   }
 
   private resize() {
@@ -353,16 +436,26 @@ export class WorldEngine {
   private pick(at = new THREE.Vector2(0, 0)): Target | null {
     this.raycaster.setFromCamera(at, this.camera);
     this.raycaster.far = REACH;
-    const candidates: THREE.Object3D[] = [...[...this.villagers.values()].map((v) => v.model.group), ...(this.jeb ? [this.jeb.group] : []), this.signs];
+    const candidates: THREE.Object3D[] = [
+      ...[...this.villagers.values()].map((v) => v.model.group),
+      ...(this.jeb ? [this.jeb.group] : []),
+      ...this.mobs.map((m) => m.group),
+      this.signs,
+    ];
     for (const hit of this.raycaster.intersectObjects(candidates, true)) {
       const sign = hit.object.userData.sign as string | undefined;
       if (sign) {
         if (sign === "jeb") return { kind: "jeb" };
+        if (sign === LOT) return { kind: "lot" };
         const building = this.buildings.get(sign);
         if (building) return { kind: "sign", building };
       }
-      const interact = hit.object.userData.interact as Interactable | undefined;
+      const interact = hit.object.userData.interact as Interactable | MobInteract | undefined;
       if (interact?.kind === "jeb") return { kind: "jeb" };
+      if (interact?.kind === "mob") {
+        const mob = this.mobs[interact.id];
+        if (mob) return { kind: "mob", mob: mob.kind, id: mob.id };
+      }
       if (interact?.kind === "villager") {
         const entry = this.villagers.get(interact.id);
         const building = entry ? this.buildings.get(entry.building) : undefined;
@@ -393,6 +486,9 @@ export class WorldEngine {
       model.setNearness(model.group.position.distanceTo(this.player.position));
     }
     this.jeb?.tick(t, this.player.position, this.jebThinking);
+    for (const mob of this.mobs) mob.tick(dt, t, this.mobGround, this.player.position);
+    this.driftClouds(dt);
+    this.tintUnderwater();
     const hovered = this.frozen ? null : this.pick();
     const same = hovered && this.hovered && hovered.kind === this.hovered.kind && JSON.stringify(hovered) === JSON.stringify(this.hovered);
     if (!same && (hovered || this.hovered)) {
@@ -403,8 +499,28 @@ export class WorldEngine {
     requestAnimationFrame(this.loop);
   };
 
+  private driftClouds(dt: number) {
+    const area = this.clouds.userData.area as Rect | undefined;
+    if (!area) return;
+    for (const cloud of this.clouds.children) {
+      cloud.position.x += dt * 0.8;
+      if (cloud.position.x > area.x + area.w * 1.2) cloud.position.x = area.x - area.w * 0.2;
+    }
+  }
+
+  // Blue and murky with your head under water.
+  private tintUnderwater() {
+    const under = this.player.underwater;
+    const fog = this.scene.fog as THREE.Fog;
+    fog.color.copy(under ? UNDERWATER : SKY);
+    fog.near = under ? 0.5 : 60;
+    fog.far = under ? 14 : 190;
+    (this.scene.background as THREE.Color).copy(under ? UNDERWATER : SKY);
+  }
+
   dispose() {
     this.running = false;
+    for (const mob of this.mobs) mob.dispose();
     window.removeEventListener("keydown", this.onKey);
     window.removeEventListener("keyup", this.onKey);
     document.removeEventListener("mousemove", this.onMouseMove);
@@ -416,4 +532,38 @@ export class WorldEngine {
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
+}
+
+// The map shows the village and a little of the land around it.
+function mapBounds(plan: VillagePlan): Rect {
+  const pad = 16;
+  return { x: plan.bounds.x - pad, z: plan.bounds.z - pad, w: plan.bounds.w + pad * 2, d: plan.bounds.d + pad * 2 };
+}
+
+// A picture of the land for the map, one pixel per block.
+function drawMap(terrain: Terrain, bounds: Rect): string {
+  const canvas = document.createElement("canvas");
+  canvas.width = bounds.w;
+  canvas.height = bounds.d;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return "";
+  const colors = { grass: [95, 158, 58], sand: [220, 207, 149], rock: [143, 143, 140], snow: [244, 248, 251] } as const;
+  const image = ctx.createImageData(bounds.w, bounds.d);
+  for (let z = 0; z < bounds.d; z++)
+    for (let x = 0; x < bounds.w; x++) {
+      const wx = bounds.x + x;
+      const wz = bounds.z + z;
+      const h = terrain.height(wx, wz);
+      let [r, g, b] = terrain.water(wx, wz) ? [61, 111, 214] : colors[surface(terrain, wx, wz)];
+      if (terrain.biome(wx, wz) === "forest" && !terrain.water(wx, wz)) [r, g, b] = [63, 122, 42];
+      // Higher ground is lighter, so hills show.
+      const light = 1 + Math.max(-3, Math.min(8, h)) * 0.04;
+      const i = (z * bounds.w + x) * 4;
+      image.data[i] = Math.min(255, r * light);
+      image.data[i + 1] = Math.min(255, g * light);
+      image.data[i + 2] = Math.min(255, b * light);
+      image.data[i + 3] = 255;
+    }
+  ctx.putImageData(image, 0, 0);
+  return canvas.toDataURL();
 }

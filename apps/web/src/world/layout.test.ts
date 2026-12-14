@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { assignSlots, DESKS, planVillage, slots } from "./layout.ts";
+import { assignSlots, DESKS, LOT, planVillage, slots } from "./layout.ts";
 
 describe("planVillage", () => {
   it("puts Jeb's hall in the middle and a house per repo around it", () => {
     const village = planVillage(["acme/web", "acme/api", "internal/tools"]);
-    expect(village.buildings.map((b) => b.key)).toEqual(["jeb", "acme/api", "acme/web", "internal/tools"]);
+    expect(village.buildings.map((b) => b.key)).toEqual(["jeb", "acme/api", "acme/web", "internal/tools", LOT]);
+    expect(village.buildings.at(-1)!.kind).toBe("lot");
     expect(village.buildings[0]!.rect).toMatchObject({ x: -6, z: -6, w: 13, d: 13 });
     for (const b of village.buildings) expect(b.desks).toHaveLength(DESKS);
   });

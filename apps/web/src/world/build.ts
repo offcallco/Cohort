@@ -1,20 +1,90 @@
 import type { BuildingPlan, VillagePlan } from "./layout.ts";
+import { hash, surface, WATER, type Feature, type Terrain } from "./terrain.ts";
 import { Voxels } from "./voxels.ts";
 
 const WALL = 4; // wall height in blocks; the roof sits on top
 
-// Turns the village plan into blocks.
-export function buildVillage(plan: VillagePlan, alarms: Set<string>): Voxels {
+// Turns the village plan and the land around it into blocks.
+export function buildWorld(plan: VillagePlan, terrain: Terrain, alarms: Set<string>): Voxels {
   const v = new Voxels();
-  const { bounds } = plan;
-  v.fill(bounds.x, -1, bounds.z, bounds.x + bounds.w, -1, bounds.z + bounds.d, "grass");
+  land(v, terrain);
   for (const p of plan.paths) v.set(p.x, -1, p.z, "path");
   for (const b of plan.buildings) {
     if (b.kind === "jeb") hall(v, b);
+    else if (b.kind === "lot") lot(v, b);
     else house(v, b, alarms.has(b.key));
   }
-  for (const t of plan.trees) tree(v, t.x, t.z);
+  for (const t of plan.trees) tree(v, t.x, 0, t.z, (t.x * 7 + t.z * 13) % 4 === 0 ? "birch" : "oak");
+  for (const f of terrain.features) feature(v, f, terrain.height(f.x, f.z));
+  villageFlowers(v, terrain);
   return v;
+}
+
+// The ground, column by column: the top block, and the blocks below it that show on a slope.
+function land(v: Voxels, t: Terrain) {
+  const { area } = t;
+  for (let z = area.z; z < area.z + area.d; z++) {
+    for (let x = area.x; x < area.x + area.w; x++) {
+      const h = t.height(x, z);
+      const top = surface(t, x, z);
+      v.set(x, h - 1, z, top);
+      const low = Math.min(h, t.height(x + 1, z), t.height(x - 1, z), t.height(x, z + 1), t.height(x, z - 1));
+      for (let y = h - 2; y >= low - 1; y--) {
+        const deep = y < h - 4;
+        v.set(x, y, z, top === "rock" || top === "snow" || deep ? "rock" : top === "sand" ? "sand" : "dirt");
+      }
+      for (let y = h; y < WATER; y++) v.set(x, y, z, "water");
+    }
+  }
+}
+
+function feature(v: Voxels, f: Feature, ground: number) {
+  if (f.kind === "oak" || f.kind === "birch") tree(v, f.x, ground, f.z, f.kind);
+  else if (f.kind === "cactus") v.fill(f.x, ground, f.z, f.x, ground + Math.floor(hash(f.x, f.z, 3) * 3), f.z, "cactus");
+  else v.set(f.x, ground, f.z, f.kind);
+}
+
+// Grass and flowers on the village green, off the paths and away from doors.
+function villageFlowers(v: Voxels, t: Terrain) {
+  const { village } = t;
+  for (let z = village.z; z < village.z + village.d; z++)
+    for (let x = village.x; x < village.x + village.w; x++) {
+      if (v.get(x, -1, z) !== "grass" || v.get(x, 0, z)) continue;
+      const r = hash(x, z, 41);
+      if (r < 0.05) v.set(x, 0, z, "tall_grass");
+      else if (r < 0.062) v.set(x, 0, z, r < 0.056 ? "flower_red" : "flower_yellow");
+    }
+}
+
+// An empty plot waiting for a new repo: cleared ground, a fence, scaffolding and a stack of planks.
+function lot(v: Voxels, b: BuildingPlan) {
+  const { x, z, w, d } = b.rect;
+  const x1 = x + w - 1;
+  const z1 = z + d - 1;
+  v.fill(x, -1, z, x1, -1, z1, "dirt");
+  for (let i = x; i <= x1; i++) {
+    v.set(i, 0, z, "planks");
+    v.set(i, 0, z1, "planks");
+  }
+  for (let j = z; j <= z1; j++) {
+    v.set(x, 0, j, "planks");
+    v.set(x1, 0, j, "planks");
+  }
+  for (const [cx, cz] of [
+    [x, z],
+    [x1, z],
+    [x, z1],
+    [x1, z1],
+  ] as const)
+    v.fill(cx, 0, cz, cx, 2, cz, "log");
+  // A wide gap in the fence at the front.
+  v.set(b.door.x, 0, b.door.z, null);
+  v.set(b.doorstep.x, -1, b.doorstep.z, "path");
+  const cx = b.center.x;
+  const cz = b.center.z;
+  v.fill(cx - 1, 0, cz, cx + 1, 0, cz, "planks");
+  v.set(cx, 1, cz, "planks");
+  v.set(cx + 2, 0, cz + 1, "stone");
 }
 
 function walls(v: Voxels, b: BuildingPlan, wall: "planks" | "bookshelf") {
@@ -84,13 +154,15 @@ function hall(v: Voxels, b: BuildingPlan) {
   v.set(b.center.x + along.x * 3, 0, b.center.z + along.z * 3, "planks");
 }
 
-function tree(v: Voxels, x: number, z: number) {
-  const height = 4 + ((x * 31 + z * 17) & 1);
-  v.fill(x, 0, z, x, height - 1, z, "log");
+function tree(v: Voxels, x: number, ground: number, z: number, kind: "oak" | "birch") {
+  const height = (kind === "birch" ? 5 : 4) + ((x * 31 + z * 17) & 1);
+  const top = ground + height;
+  v.fill(x, ground, z, x, top - 1, z, kind === "birch" ? "birch_log" : "log");
+  const leaves = kind === "birch" ? "birch_leaves" : "leaves";
   for (let dx = -2; dx <= 2; dx++)
     for (let dz = -2; dz <= 2; dz++)
-      for (let dy = height - 2; dy <= height + 1; dy++) {
-        const r = Math.abs(dx) + Math.abs(dz) + Math.max(0, dy - height) * 2;
-        if (r <= 3 && !(dx === 0 && dz === 0 && dy < height)) v.set(x + dx, dy, z + dz, "leaves");
+      for (let dy = top - 2; dy <= top + 1; dy++) {
+        const r = Math.abs(dx) + Math.abs(dz) + Math.max(0, dy - top) * 2;
+        if (r <= 3 && !(dx === 0 && dz === 0 && dy < top) && !v.get(x + dx, dy, z + dz)) v.set(x + dx, dy, z + dz, leaves);
       }
 }

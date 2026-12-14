@@ -15,7 +15,8 @@ export type Side = "N" | "S" | "E" | "W";
 
 export interface BuildingPlan {
   key: string;
-  kind: "repo" | "jeb";
+  // "lot": an empty plot where you can build a new repo.
+  kind: "repo" | "jeb" | "lot";
   // Outer footprint, walls included.
   rect: Rect;
   // Which wall the door is in, the door block, and the block just outside it.
@@ -41,6 +42,8 @@ export interface VillagePlan {
 }
 
 export const DESKS = 6;
+// The empty plot's key. Repo keys always have a slash, so it can't clash.
+export const LOT = "+new";
 const REPO_W = 13;
 const REPO_D = 11;
 const JEB = 13;
@@ -136,11 +139,12 @@ export function planVillage(repoKeys: string[]): VillagePlan {
   const jeb = plan("jeb", "jeb", { x: 0, z: 0 }, "S", JEB, JEB);
   const buildings: BuildingPlan[] = [jeb];
 
-  slots(keys.length).forEach((slot, i) => {
+  // Each repo gets the next slot, and the slot after the last one is an empty plot.
+  slots(keys.length + 1).forEach((slot, i) => {
     const center = { x: slot.x * SLOT, z: slot.z * SLOT };
     // Doors face the hall.
     const front: Side = Math.abs(slot.x) > Math.abs(slot.z) ? (slot.x > 0 ? "W" : "E") : slot.z > 0 ? "N" : "S";
-    buildings.push(plan(keys[i]!, "repo", center, front, REPO_W, REPO_D));
+    buildings.push(i < keys.length ? plan(keys[i]!, "repo", center, front, REPO_W, REPO_D) : plan(LOT, "lot", center, front, REPO_W, REPO_D));
   });
 
   // A ring road around the hall, and a path from each door to it.

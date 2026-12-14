@@ -41,7 +41,9 @@ Press **⌘K** (Ctrl+K) to jump anywhere; `g` then `m`/`r`/`w`/`a`/`v` goes to M
 Work, Agents or the village; `j`/`k` move through lists; `/` searches a repo; `n`/`p` move between files in a
 diff. To preview the UI against demo data, run `pnpm ui:preview` (screenshots) or
 `pnpm ui:preview --serve` (a live demo server). For the village, `/world?at=acme/api&walk&click`
-starts in a house, steps in and talks to whoever is in front of you.
+starts in a house, steps in and talks to whoever is in front of you; `at=28,-47` starts at a spot
+on the land, `drag=400,0` turns, `tap=Map` clicks a button, and `--quick` takes only the 1440px
+light screenshot (the 3D world renders slowly in software).
 
 ## The village
 
@@ -54,6 +56,11 @@ around in:
   the roof means the default branch's pipeline failed.
 - Talk to a villager to handle what it needs right there: approve or reject a plan, merge,
   retry with an instruction, pause or stop a run.
+- **Build a new repo** at the empty plot (its sign, or the map): pick or make a workspace, name
+  it, and its house goes up. Start it with a README, or empty to push existing code.
+- Around the village is open country: hills, lakes you can swim in, forests, fields and desert,
+  with sheep, pigs and chickens wandering about (click one). Mountains ring it all; their cliffs
+  are too high to climb.
 - **Jeb**, the sheep in the Planning Hall at the center of the village, is a plan workshop.
   Pick the repo, describe your idea and talk it through. When you agree, Jeb writes the issues,
   and you hand them to an agent, which plans them, splits them if needed and starts work.

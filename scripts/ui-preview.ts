@@ -4,6 +4,7 @@
 //   pnpm ui:preview / /work            only these paths
 //   pnpm ui:preview --out shots        where to write the PNGs (default: ./ui-preview)
 //   pnpm ui:preview --serve            keep the server running to look at it yourself
+//   pnpm ui:preview --quick            1440px light only (the 3D world is slow to render in software)
 //
 // Uses the Chrome installed on this machine (set CHROME_PATH to override).
 
@@ -23,6 +24,7 @@ const args = process.argv.slice(2);
 const outIndex = args.indexOf("--out");
 const outDir = resolve(outIndex === -1 ? "ui-preview" : args[outIndex + 1]!);
 const serve = args.includes("--serve");
+const quick = args.includes("--quick");
 const paths = args.filter((a, i) => a.startsWith("/") && args[i - 1] !== "--out");
 
 const chromePath = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -203,8 +205,8 @@ await seed(db);
 const pages = paths.length
   ? paths
   : ["/", "/work", "/reviews", "/agents", "/acme/api", "/acme/api/issues/1", "/acme/api/issues/2", "/acme/api/issues/3", "/acme/api/issues/4", "/acme/api/merge_requests/1", "/acme/api/workshops/1"];
-const widths = [1440, 375];
-const schemes = ["dark", "light"] as const;
+const widths = quick ? [1440] : [1440, 375];
+const schemes = quick ? (["light"] as const) : (["dark", "light"] as const);
 
 if (serve) {
   console.log(`Demo server: ${origin} (sign in as justin / preview-password). Ctrl-C to stop.`);
@@ -227,7 +229,7 @@ if (serve) {
         await page.waitForTimeout(300);
         if (path.startsWith("/world")) {
           // Skip the opening menu, and let villagers walk to their desks.
-          await page.getByText("Look around without capturing the mouse").click({ timeout: 5000 }).catch(() => undefined);
+          await page.getByText("Look around without capturing the mouse").click({ timeout: 30_000 }).catch(() => undefined);
           await page.waitForTimeout(4000);
           // "&walk" steps forward; "&click" talks to whoever is in front of you.
           if (path.includes("walk")) {
@@ -237,9 +239,26 @@ if (serve) {
             await page.keyboard.up("KeyW");
             await page.waitForTimeout(500);
           }
+          // "&drag=400,-50" drags the view (free look), in pixels.
+          const drag = new URLSearchParams(path.split("?")[1]).get("drag");
+          if (drag) {
+            const [dx = 0, dy = 0] = drag.split(",").map(Number);
+            const height = page.viewportSize()?.height ?? 900;
+            await page.mouse.move(width / 2, height / 2);
+            await page.mouse.down();
+            for (let i = 1; i <= 10; i++) await page.mouse.move(width / 2 + (dx * i) / 10, height / 2 + (dy * i) / 10);
+            await page.mouse.up();
+            await page.waitForTimeout(1500);
+          }
           if (path.includes("map")) {
             await page.keyboard.press("KeyM");
             await page.waitForTimeout(800);
+          }
+          // "&tap=Build a new repo" clicks a button by its text.
+          const tap = new URLSearchParams(path.split("?")[1]).get("tap");
+          if (tap) {
+            await page.getByRole("button", { name: tap }).first().click({ timeout: 30_000 });
+            await page.waitForTimeout(1000);
           }
           if (path.includes("click")) {
             // Just below the crosshair: villagers and Jeb stand a little under eye level.

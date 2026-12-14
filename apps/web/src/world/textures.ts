@@ -129,7 +129,113 @@ const PAINTERS: Record<string, Painter> = {
     noise("#9c7342", 0.06)(px, rand);
     for (let i = 0; i < SIZE; i++) px(i, 0, "#6b4f2e");
   },
+  sand: noise("#dccf95", 0.07),
+  // Natural rock: speckled, with darker bands like layers of stone.
+  rock: (px, rand) => {
+    noise("#8f8f8c", 0.1)(px, rand);
+    for (const band of [3, 9, 14]) {
+      let y = band;
+      for (let x = 0; x < SIZE; x++) {
+        if (rand() < 0.25) y = Math.max(0, Math.min(SIZE - 1, y + (rand() < 0.5 ? -1 : 1)));
+        px(x, y, shade("#6e6e6b", (rand() - 0.5) * 0.06));
+      }
+    }
+    for (let i = 0; i < 6; i++) px(Math.floor(rand() * SIZE), Math.floor(rand() * SIZE), "#a9a9a4");
+  },
+  snow: noise("#f4f8fb", 0.04),
+  snow_side: (px, rand) => {
+    noise("#8f8f8c", 0.1)(px, rand);
+    for (let x = 0; x < SIZE; x++) {
+      const depth = 3 + Math.floor(rand() * 3);
+      for (let y = 0; y < depth; y++) px(x, y, shade("#f4f8fb", (rand() - 0.5) * 0.05));
+    }
+  },
+  birch_log: (px, rand) => {
+    noise("#e6e2d6", 0.05)(px, rand);
+    // Dark streaks across the bark.
+    for (let i = 0; i < 9; i++) {
+      const y = Math.floor(rand() * SIZE);
+      const x = Math.floor(rand() * (SIZE - 4));
+      const w = 2 + Math.floor(rand() * 3);
+      for (let dx = 0; dx < w; dx++) px(x + dx, y, "#3a3a34");
+    }
+  },
+  birch_leaves: (px, rand) => {
+    for (let x = 0; x < SIZE; x++)
+      for (let y = 0; y < SIZE; y++) px(x, y, rand() > 0.15 ? shade("#6a9a3c", (rand() - 0.5) * 0.18) : "#4f7a2a");
+  },
+  cactus: (px, rand) => {
+    noise("#4f8a2e", 0.06)(px, rand);
+    for (let x = 1; x < SIZE; x += 4) for (let y = 0; y < SIZE; y++) px(x, y, "#3c6e22");
+    for (let i = 0; i < 8; i++) px(Math.floor(rand() * SIZE), Math.floor(rand() * SIZE), "#e8e0b0");
+  },
+  cactus_top: (px, rand) => {
+    noise("#5c9a36", 0.06)(px, rand);
+    for (let i = 3; i < 13; i++) {
+      px(i, 3, "#3c6e22");
+      px(i, 12, "#3c6e22");
+      px(3, i, "#3c6e22");
+      px(12, i, "#3c6e22");
+    }
+  },
+  water: (px, rand) => {
+    for (let x = 0; x < SIZE; x++) for (let y = 0; y < SIZE; y++) px(x, y, shade("#3d6fd6", (rand() - 0.5) * 0.08));
+    // Ripples.
+    for (let i = 0; i < 6; i++) {
+      const y = Math.floor(rand() * SIZE);
+      const x = Math.floor(rand() * (SIZE - 5));
+      for (let dx = 0; dx < 4; dx++) px(x + dx, y, "#6f9cf0");
+    }
+  },
+  // Plants: drawn on a clear background, shown as two crossed pictures.
+  tall_grass: (px, rand) => {
+    for (let blade = 0; blade < 7; blade++) {
+      const x0 = 1 + Math.floor(rand() * 14);
+      const top = 3 + Math.floor(rand() * 8);
+      const lean = rand() < 0.5 ? -1 : 1;
+      for (let y = SIZE - 1; y >= top; y--) {
+        const x = x0 + (y < top + 3 ? lean : 0);
+        if (x >= 0 && x < SIZE) px(x, y, shade("#5f9e3a", (rand() - 0.5) * 0.2));
+      }
+    }
+  },
+  flower_red: (px, rand) => flower(px, rand, "#d8352a", "#f2d23a"),
+  flower_yellow: (px, rand) => flower(px, rand, "#f2d23a", "#c98a1a"),
+  dead_bush: (px, rand) => {
+    const twig = (x: number, y: number, dx: number, len: number) => {
+      for (let i = 0; i < len; i++) {
+        const tx = x + Math.round(dx * i);
+        if (tx >= 0 && tx < SIZE && y - i >= 0) px(tx, y - i, rand() < 0.5 ? "#8a6236" : "#6b4a28");
+      }
+    };
+    twig(8, 15, 0, 8);
+    twig(8, 12, -0.7, 7);
+    twig(8, 11, 0.8, 7);
+    twig(8, 14, 0.4, 5);
+  },
 };
+
+function flower(px: (x: number, y: number, color: string) => void, rand: () => number, petal: string, middle: string) {
+  for (let y = 8; y < SIZE; y++) px(7 + (y % 3 === 0 ? 1 : 0), y, shade("#3f7a2a", (rand() - 0.5) * 0.1));
+  px(6, 12, "#3f7a2a");
+  px(5, 11, "#3f7a2a");
+  for (const [dx, dy] of [
+    [0, -1],
+    [0, 1],
+    [-1, 0],
+    [1, 0],
+    [-1, -1],
+    [1, 1],
+    [1, -1],
+    [-1, 1],
+  ] as const)
+    px(7 + dx, 6 + dy, shade(petal, (rand() - 0.5) * 0.1));
+  px(7, 4, petal);
+  px(7, 8, petal);
+  px(5, 6, petal);
+  px(9, 6, petal);
+  px(7, 6, middle);
+}
 
 export type TextureName = keyof typeof PAINTERS;
 

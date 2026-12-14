@@ -285,6 +285,31 @@
   color: #a3221a;
 }
 
+.mc-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.mc-check input {
+  width: 18px;
+  height: 18px;
+  accent-color: #4e8f3a;
+}
+
+.mc-code {
+  margin: 0;
+  padding: 8px 10px;
+  background: #000000;
+  color: #e6e6e6;
+  border: 2px solid #555555;
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .mc-good {
   color: #2d6b1f;
 }
@@ -397,6 +422,10 @@
   max-height: 420px;
   border: 3px solid #555;
   font-family: "Pixelify Sans", monospace;
+}
+
+.mc-map-land {
+  image-rendering: pixelated;
 }
 
 .mc-map text {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import type { Bot, MergeRequestDetail, ProposedIssue, RunSummary, Villager, WorkItemStory, WorkshopDetail, WorkshopSummary, WorldBuilding, WorldState } from "@cohort/shared";
+import type { Bot, Project, WorkspaceWithProjects, MergeRequestDetail, ProposedIssue, RunSummary, Villager, WorkItemStory, WorkshopDetail, WorkshopSummary, WorldBuilding, WorldState } from "@cohort/shared";
 import { api } from "../api.ts";
 import { Markdown } from "../components/Markdown.tsx";
 import { timeAgo } from "../format.ts";
@@ -325,12 +325,14 @@ export function JebPanel({
   onClose,
   onThinking,
   onGoTo,
+  onNewRepo,
 }: {
   world: WorldState;
   presetRepo: string | null;
   onClose: () => void;
   onThinking: (thinking: boolean) => void;
   onGoTo: (repo: string) => void;
+  onNewRepo: () => void;
 }) {
   const [open, setOpen] = useState<{ project: string; id: number } | null>(null);
   return (
@@ -338,13 +340,23 @@ export function JebPanel({
       {open ? (
         <JebChat project={open.project} id={open.id} onBack={() => setOpen(null)} onThinking={onThinking} onGoTo={onGoTo} />
       ) : (
-        <JebHome world={world} presetRepo={presetRepo} onOpen={(project, id) => setOpen({ project, id })} />
+        <JebHome world={world} presetRepo={presetRepo} onOpen={(project, id) => setOpen({ project, id })} onNewRepo={onNewRepo} />
       )}
     </Panel>
   );
 }
 
-function JebHome({ world, presetRepo, onOpen }: { world: WorldState; presetRepo: string | null; onOpen: (project: string, id: number) => void }) {
+function JebHome({
+  world,
+  presetRepo,
+  onOpen,
+  onNewRepo,
+}: {
+  world: WorldState;
+  presetRepo: string | null;
+  onOpen: (project: string, id: number) => void;
+  onNewRepo: () => void;
+}) {
   const bots = useApi<{ bots: Bot[] }>("/api/bots").data?.bots ?? [];
   const repos = world.buildings.filter((b) => b.health.defaultBranch).map((b) => `${b.workspace}/${b.slug}`);
   const [repo, setRepo] = useState(presetRepo && repos.includes(presetRepo) ? presetRepo : (repos[0] ?? ""));
@@ -384,7 +396,12 @@ function JebHome({ world, presetRepo, onOpen }: { world: WorldState; presetRepo:
         </div>
       )}
       {repos.length === 0 ? (
-        <p className="mc-small">There's no repo with code yet. Push some code first, so Jeb has something to read.</p>
+        <div className="mc-stack">
+          <p className="mc-small">There's no repo with code yet. Build one at the empty plot, or push some code to an empty one, so Jeb has something to read.</p>
+          <button className="mc-button primary" onClick={onNewRepo}>
+            Build a new repo
+          </button>
+        </div>
       ) : (
         <form className="mc-stack" onSubmit={start}>
           <div className="mc-row">
@@ -600,11 +617,18 @@ export function MapPanel({
   view,
   world,
   onGo,
+  onNewRepo,
   onClose,
 }: {
-  view: { buildings: BuildingPlan[]; bounds: { x: number; z: number; w: number; d: number }; player: { x: number; z: number; yaw: number } };
+  view: {
+    buildings: BuildingPlan[];
+    bounds: { x: number; z: number; w: number; d: number };
+    image: string | null;
+    player: { x: number; z: number; yaw: number };
+  };
   world: WorldState;
   onGo: (key: string) => void;
+  onNewRepo: () => void;
   onClose: () => void;
 }) {
   const size = 420;
@@ -617,14 +641,24 @@ export function MapPanel({
     <Panel title="Map" onClose={onClose}>
       <svg className="mc-map" viewBox={`0 0 ${size} ${size}`} width="100%" role="img" aria-label="Village map">
         <rect width={size} height={size} fill="#5f9e3a" />
+        {view.image && <image href={view.image} width={size} height={size} preserveAspectRatio="none" className="mc-map-land" />}
         {view.buildings.map((b) => {
           const data = byKey.get(b.key);
           const hands = data?.villagers.filter((v) => v.mood === "hand_up").length ?? 0;
           return (
             <g key={b.key} className="mc-map-building" onClick={() => onGo(b.key)}>
-              <rect x={px(b.rect.x)} y={pz(b.rect.z)} width={b.rect.w * scale} height={b.rect.d * scale} fill={b.kind === "jeb" ? "#d9b35b" : "#9c7342"} stroke="#2a1f10" strokeWidth={2} />
+              <rect
+                x={px(b.rect.x)}
+                y={pz(b.rect.z)}
+                width={b.rect.w * scale}
+                height={b.rect.d * scale}
+                fill={b.kind === "jeb" ? "#d9b35b" : b.kind === "lot" ? "#7a5636" : "#9c7342"}
+                stroke="#2a1f10"
+                strokeWidth={2}
+                strokeDasharray={b.kind === "lot" ? "4 3" : undefined}
+              />
               <text x={px(b.rect.x + b.rect.w / 2)} y={pz(b.rect.z + b.rect.d / 2)} textAnchor="middle" dominantBaseline="middle">
-                {b.kind === "jeb" ? "Jeb" : (b.key.split("/")[1] ?? b.key)}
+                {b.kind === "jeb" ? "Jeb" : b.kind === "lot" ? "+ new" : (b.key.split("/")[1] ?? b.key)}
               </text>
               {(hands > 0 || data?.alarm) && (
                 <text x={px(b.rect.x + b.rect.w) - 6} y={pz(b.rect.z) + 12} textAnchor="end" className="mc-map-alert">
@@ -642,11 +676,16 @@ export function MapPanel({
         />
       </svg>
       <div className="mc-stack">
-        {view.buildings.map((b) => (
-          <button key={b.key} className="mc-button wide" onClick={() => onGo(b.key)}>
-            {b.kind === "jeb" ? "Jeb's Planning Hall" : b.key}
-          </button>
-        ))}
+        {view.buildings
+          .filter((b) => b.kind !== "lot")
+          .map((b) => (
+            <button key={b.key} className="mc-button wide" onClick={() => onGo(b.key)}>
+              {b.kind === "jeb" ? "Jeb's Planning Hall" : b.key}
+            </button>
+          ))}
+        <button className="mc-button wide primary" onClick={onNewRepo}>
+          Build a new repo
+        </button>
       </div>
     </Panel>
   );
@@ -691,5 +730,138 @@ export function PauseMenu({
         <p className="mc-small">WASD move · Space jump · Shift sprint · E or right-click talk · M map · Esc pause</p>
       </section>
     </div>
+  );
+}
+
+// Lowercase, dashes for spaces: "Bookshelf API" → "bookshelf-api".
+export const slugify = (name: string) =>
+  name
+    .toLowerCase()
+    .replace(/[^a-z0-9_.-]+/g, "-")
+    .replace(/^[^a-z0-9]+|-+$/g, "")
+    .replace(/\.\.+/g, ".")
+    .slice(0, 64);
+
+const NEW_WORKSPACE = "+new";
+
+// Building a new repo on the empty plot: pick (or make) a workspace, name it, and it's built.
+export function NewRepoPanel({ onClose, onCreated, onGoTo }: { onClose: () => void; onCreated: (key: string) => Promise<void>; onGoTo: (key: string) => void }) {
+  const workspaces = useApi<{ workspaces: WorkspaceWithProjects[] }>("/api/workspaces").data?.workspaces;
+  const [workspace, setWorkspace] = useState("");
+  const [workspaceName, setWorkspaceName] = useState("");
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [readme, setReadme] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [created, setCreated] = useState<Project | null>(null);
+
+  // With no workspaces yet, start by making one.
+  const chosen = workspace || (workspaces && workspaces.length === 0 ? NEW_WORKSPACE : (workspaces?.[0]?.slug ?? ""));
+  const making = chosen === NEW_WORKSPACE;
+  const workspaceSlug = making ? slugify(workspaceName) : chosen;
+  const slug = slugify(name);
+
+  async function build(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      if (making) await api("/api/workspaces", { body: { name: workspaceName.trim(), slug: workspaceSlug } });
+      const res = await api<{ project: Project }>(`/api/workspaces/${workspaceSlug}/projects`, {
+        body: { name: name.trim(), slug, description: description.trim(), initReadme: readme },
+      });
+      setCreated(res.project);
+      await onCreated(`${workspaceSlug}/${slug}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't build it");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (created) {
+    const key = `${created.workspace}/${created.slug}`;
+    const url = `${location.origin}${created.clonePath}`;
+    return (
+      <Panel title="Built!" onClose={onClose}>
+        <div className="mc-stack">
+          <p>
+            <strong>{key}</strong> has a house in the village now.
+          </p>
+          {created.defaultBranch ? (
+            <p className="mc-small">It starts with a README, so you can plan work with Jeb right away. Clone it with:</p>
+          ) : (
+            <p className="mc-small">It's empty. Push your code to it, then plan work with Jeb:</p>
+          )}
+          <pre className="mc-code">
+            {created.defaultBranch
+              ? `git clone ${url}`
+              : `cd your-project
+git remote add origin ${url}
+git push -u origin main`}
+          </pre>
+          <div className="mc-row">
+            <button className="mc-button primary" onClick={() => onGoTo(key)} autoFocus>
+              Go to {created.slug}
+            </button>
+            <button className="mc-button" onClick={onClose}>
+              Stay here
+            </button>
+          </div>
+        </div>
+      </Panel>
+    );
+  }
+
+  return (
+    <Panel title="Build a new repo" onClose={onClose}>
+      <form className="mc-stack" onSubmit={build}>
+        <p className="mc-small">Every repo gets a house. Agents working on it sit at its desks.</p>
+        <label className="mc-label">
+          Workspace
+          <select className="mc-input" value={chosen} onChange={(e) => setWorkspace(e.target.value)} disabled={!workspaces}>
+            {workspaces?.map((w) => (
+              <option key={w.slug} value={w.slug}>
+                {w.name} ({w.slug})
+              </option>
+            ))}
+            <option value={NEW_WORKSPACE}>New workspace…</option>
+          </select>
+        </label>
+        {making && (
+          <label className="mc-label">
+            Workspace name
+            <input className="mc-input" value={workspaceName} onChange={(e) => setWorkspaceName(e.target.value)} placeholder="e.g. Demo" required autoFocus />
+          </label>
+        )}
+        <label className="mc-label">
+          Repo name
+          <input className="mc-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Bookshelf" required autoFocus={!making} />
+        </label>
+        {(slug || workspaceSlug) && (
+          <p className="mc-small">
+            Address: {workspaceSlug || "…"}/{slug || "…"}
+          </p>
+        )}
+        <label className="mc-label">
+          Description (optional)
+          <input className="mc-input" value={description} onChange={(e) => setDescription(e.target.value)} />
+        </label>
+        <label className="mc-check">
+          <input type="checkbox" checked={readme} onChange={(e) => setReadme(e.target.checked)} />
+          Start with a README. Leave unchecked to push existing code.
+        </label>
+        {error && <p className="mc-error">{error}</p>}
+        <div className="mc-row">
+          <button className="mc-button primary" type="submit" disabled={busy || !slug || !workspaceSlug}>
+            {busy ? "Building…" : "Build it"}
+          </button>
+          <button className="mc-button" type="button" onClick={onClose}>
+            Cancel
+          </button>
+        </div>
+      </form>
+    </Panel>
   );
 }
